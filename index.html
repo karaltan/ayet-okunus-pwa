@@ -1,0 +1,213 @@
+<!DOCTYPE html>
+<html lang="tr">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+  <title>Ayet Okunuşu Quiz — Tüm Kur'an</title>
+  <meta name="description" content="Kur'an-ı Kerim'in tüm 114 suresi ve 6.236 ayetiyle çevrimdışı 4 şıklı okunuş çalışma uygulaması." />
+
+  <!-- PWA Manifest & Theme -->
+  <link rel="manifest" href="./manifest.webmanifest" />
+  <meta id="meta-theme-color" name="theme-color" content="#065f46" />
+  <link rel="icon" type="image/png" href="./icons/favicon.png" />
+
+  <!-- iOS Safari Standalone PWA Support -->
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+  <meta name="apple-mobile-web-app-title" content="Ayet Quiz" />
+  <link rel="apple-touch-icon" href="./icons/apple-touch-icon.png" />
+
+  <link rel="stylesheet" href="./styles.css" />
+</head>
+<body>
+  <div class="app-shell">
+
+    <!-- Header -->
+    <header class="app-header">
+      <div class="brand">
+        <img src="./icons/icon-192.png" alt="Ayet Quiz" class="brand-icon" width="38" height="38" />
+        <div>
+          <h1 class="brand-title">Ayet Okunuşu Quiz</h1>
+          <p class="brand-sub">
+            Tüm Kur'an (114 Sure • 6.236 Ayet)
+            <span id="offline-badge" class="hidden"> • <span class="offline-dot"></span> Çevrimdışı hazır</span>
+          </p>
+        </div>
+      </div>
+
+      <div class="header-actions">
+        <button id="btn-install" type="button" class="btn-install hidden">
+          <span>⬇</span>
+          <span>Uygulamayı Yükle</span>
+        </button>
+
+        <div class="stats-row">
+          <span class="stat-pill correct">Doğru: <span id="stat-correct">0</span></span>
+          <span class="stat-pill wrong">Yanlış: <span id="stat-wrong">0</span></span>
+          <span class="stat-pill">Seri: <span id="stat-streak">0</span></span>
+        </div>
+
+        <button id="btn-theme" type="button" class="icon-btn" title="Tema değiştir" aria-label="Tema değiştir">
+          <span id="theme-icon">🌙</span>
+        </button>
+      </div>
+    </header>
+
+    <!-- iOS Install Helper Banner (only shown on iOS Safari when not installed) -->
+    <div id="ios-install-banner" class="ios-banner hidden">
+      <span>
+        Uygulama olarak yüklemek için Safari'de <strong>Paylaş</strong> simgesine dokunup <strong>Ana Ekrana Ekle</strong>'yi seçin.
+      </span>
+      <button id="btn-dismiss-ios" type="button" class="icon-btn" aria-label="Kapat">✕</button>
+    </div>
+
+    <!-- Study Scope Bar: Prominent Surah Selection + Quick Chips -->
+    <section class="panel scope-panel">
+      <div class="scope-top">
+        <div class="scope-info">
+          <span class="scope-label">Çalışılan:</span>
+          <span id="active-scope-label" class="scope-value">Tüm Kur'an (114 Sure • 6.236 Ayet)</span>
+        </div>
+        <button id="btn-open-surah-modal" type="button" class="btn-primary">
+          <span>Sure Seç</span>
+          <span aria-hidden="true">▾</span>
+        </button>
+      </div>
+
+      <div id="quick-chips" class="chips-row">
+        <button type="button" data-preset="all" class="chip-btn active">Tüm Kur'an</button>
+        <button type="button" data-preset="namaz" class="chip-btn">Namaz Sureleri</button>
+        <button type="button" data-preset="amme" class="chip-btn">30. Cüz (Amme)</button>
+        <button type="button" data-preset="surah:35" class="chip-btn">Yâsîn</button>
+        <button type="button" data-preset="surah:66" class="chip-btn">Mülk</button>
+        <button type="button" data-preset="surah:54" class="chip-btn">Rahmân</button>
+        <button type="button" data-preset="surah:47" class="chip-btn">Fetih</button>
+        <button type="button" data-preset="surah:17" class="chip-btn">Kehf</button>
+        <button type="button" data-preset="surah:1" class="chip-btn">Bakara</button>
+      </div>
+    </section>
+
+    <!-- Controls Row -->
+    <div class="controls-row">
+      <div class="controls-group">
+        <div class="segmented" role="group" aria-label="Ayet sırası">
+          <button type="button" data-order="random" class="seg-btn order-btn active">Rastgele</button>
+          <button type="button" data-order="sequential" class="seg-btn order-btn">Sıralı</button>
+        </div>
+
+        <select id="length-filter" aria-label="Ayet uzunluğu" class="select-ctrl">
+          <option value="all">Tüm Uzunluklar</option>
+          <option value="short">Kısa (≤ 8 kelime)</option>
+          <option value="medium">Orta (9–20 kelime)</option>
+          <option value="long">Uzun (21+ kelime)</option>
+        </select>
+
+        <div class="segmented" role="group" aria-label="Zorluk seviyesi">
+          <button type="button" data-diff="easy" class="seg-btn diff-btn">Kolay</button>
+          <button type="button" data-diff="medium" class="seg-btn diff-btn active">Orta</button>
+          <button type="button" data-diff="hard" class="seg-btn diff-btn">Zor</button>
+        </div>
+      </div>
+
+      <div class="controls-group">
+        <span id="deck-progress" class="progress-text">Yükleniyor…</span>
+        <button id="btn-reset" type="button" class="icon-btn">Sıfırla</button>
+      </div>
+    </div>
+
+    <!-- Main Verse Card -->
+    <section class="panel verse-card">
+      <div class="verse-top">
+        <span id="verse-meta" class="verse-meta">—</span>
+        <div class="verse-tools">
+          <div class="segmented" role="group" aria-label="Arapça yazı tipi">
+            <button type="button" data-font="scheherazade" class="seg-btn font-btn active">Açık Hat</button>
+            <button type="button" data-font="amiri" class="seg-btn font-btn">Klasik Hat</button>
+          </div>
+          <div class="size-group">
+            <button id="btn-font-dec" type="button" class="size-btn" title="Yazıyı küçült">A−</button>
+            <button id="btn-font-inc" type="button" class="size-btn" title="Yazıyı büyüt">A+</button>
+          </div>
+          <button id="btn-hint" type="button" class="link-btn">Meali Göster</button>
+        </div>
+      </div>
+
+      <div class="arabic-box">
+        <p id="arabic-verse" lang="ar" dir="rtl" class="arabic-text">Ayetler yükleniyor…</p>
+      </div>
+
+      <div id="meal-box" class="meal-box hidden">
+        <strong>Meal (Diyanet):</strong>
+        <span id="meal-text"></span>
+      </div>
+    </section>
+
+    <!-- Options -->
+    <section>
+      <div class="options-header">
+        <h2 class="options-title">Doğru okunuşu seçin</h2>
+        <span class="shortcut-hint">Kısayol: 1-4 / Enter</span>
+      </div>
+      <div id="options-container" class="options-grid"></div>
+    </section>
+
+    <!-- Feedback Banner -->
+    <section id="feedback-box" class="feedback-box hidden">
+      <div id="feedback-icon" class="feedback-icon"></div>
+      <div>
+        <p id="feedback-title" class="feedback-title"></p>
+        <p id="feedback-detail" class="feedback-detail"></p>
+      </div>
+    </section>
+
+    <!-- Footer -->
+    <footer class="app-footer">
+      <p id="diff-hint" class="diff-hint">Orta: Yanlış şıklarda 1–3 kelimenin okunuşu değiştirildi.</p>
+      <button id="btn-next" type="button" class="btn-primary btn-next">
+        <span>Sonraki Ayet</span>
+        <span aria-hidden="true">→</span>
+      </button>
+    </footer>
+  </div>
+
+  <!-- Surah Picker Modal -->
+  <div id="surah-modal" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="surah-modal-title">
+    <div class="modal-dialog">
+      <div class="modal-header">
+        <div>
+          <h2 id="surah-modal-title" class="modal-title">Çalışmak İstediğin Sureleri Seç</h2>
+          <p id="modal-selection-summary" class="modal-sub">114 sure • 6.236 ayet seçili</p>
+        </div>
+        <button id="btn-close-surah-modal" type="button" class="icon-btn" aria-label="Kapat">✕</button>
+      </div>
+
+      <div class="modal-search-bar">
+        <input
+          id="surah-search-input"
+          type="search"
+          class="search-input"
+          placeholder="Sure adı veya numara ara… (örn: Yasin, Fatiha, İhlas, 36)"
+        />
+        <div class="modal-quick-row">
+          <button type="button" id="modal-select-all" class="chip-btn">Tümünü Seç (114)</button>
+          <button type="button" id="modal-clear-all" class="chip-btn">Seçimi Temizle</button>
+          <button type="button" id="modal-select-namaz" class="chip-btn">Namaz Sureleri</button>
+          <button type="button" id="modal-select-amme" class="chip-btn">30. Cüz (Amme)</button>
+        </div>
+      </div>
+
+      <div id="surah-grid" class="surah-grid"></div>
+
+      <div class="modal-footer">
+        <span class="progress-text">Birden fazla sureyi işaretleyebilir veya "Çalış"a basabilirsiniz.</span>
+        <div class="modal-footer-btns">
+          <button id="btn-cancel-surah-modal" type="button" class="icon-btn">İptal</button>
+          <button id="btn-apply-surah-modal" type="button" class="btn-primary">Çalışmaya Başla</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <script src="./app.js" defer></script>
+</body>
+</html>
