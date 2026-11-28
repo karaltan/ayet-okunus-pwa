@@ -958,10 +958,18 @@ function loadNextVerse() {
 // PWA Install & Service Worker
 function initPWA() {
   if ("serviceWorker" in navigator) {
+    let swReloading = false;
+    navigator.serviceWorker.addEventListener("controllerchange", () => {
+      if (swReloading) return;
+      swReloading = true;
+      window.location.reload();
+    });
+
     window.addEventListener("load", () => {
       navigator.serviceWorker
         .register("./sw.js")
         .then((reg) => {
+          reg.update().catch(() => {});
           if (reg.active || navigator.serviceWorker.controller) {
             elOfflineBadge.classList.remove("hidden");
           }
