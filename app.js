@@ -85,6 +85,17 @@ const WORD_SWAPS = {
   "innâ": ["ennâ", "inne", "innî"]
 };
 
+const RECITERS = {
+  Alafasy_128kbps: { label: "Mişâri Râşid el-Afâsî", fallback: "ar.alafasy" },
+  Husary_Muallim_128kbps: { label: "Mahmûd Halîl el-Husarî (Muallim)", fallback: "ar.husary" },
+  Husary_128kbps: { label: "Mahmûd Halîl el-Husarî", fallback: "ar.husary" },
+  Abdul_Basit_Murattal_192kbps: { label: "Abdülbâsıt Abdüssamed", fallback: "ar.alafasy" },
+  Minshawy_Murattal_128kbps: { label: "Muhammed Sıddîk el-Minşâvî", fallback: "ar.minshawi" },
+  MaherAlMuaiqly128kbps: { label: "Mâhir el-Muaykılî", fallback: "ar.alafasy" }
+};
+
+const SPEED_STEPS = [1, 0.75, 1.25];
+
 const state = {
   allVerses: [],
   surahCounts: [],
@@ -100,6 +111,10 @@ const state = {
   fontStyle: "scheherazade",
   arabicFontSize: window.innerWidth < 640 ? 34 : 44,
   theme: "light",
+  reciter: "Alafasy_128kbps",
+  audioSpeed: 1,
+  audioLoop: false,
+  autoPlayAfterAnswer: false,
   currentVerse: null,
   options: [],
   answered: false,
@@ -148,6 +163,17 @@ const elOfflineBadge = document.getElementById("offline-badge");
 const elIosBanner = document.getElementById("ios-install-banner");
 const elBtnDismissIos = document.getElementById("btn-dismiss-ios");
 
+// Audio DOM refs
+const elAudio = document.getElementById("ayah-audio");
+const elBtnAudioPlay = document.getElementById("btn-audio-play");
+const elAudioSeek = document.getElementById("audio-seek");
+const elAudioStatus = document.getElementById("audio-status");
+const elAudioTime = document.getElementById("audio-time");
+const elReciterSelect = document.getElementById("reciter-select");
+const elBtnAudioSpeed = document.getElementById("btn-audio-speed");
+const elBtnAudioLoop = document.getElementById("btn-audio-loop");
+const elBtnAudioAutoplay = document.getElementById("btn-audio-autoplay");
+
 // Modal DOM refs
 const elSurahModal = document.getElementById("surah-modal");
 const elBtnCloseModal = document.getElementById("btn-close-surah-modal");
@@ -173,6 +199,10 @@ function savePrefs() {
       fontStyle: state.fontStyle,
       arabicFontSize: state.arabicFontSize,
       theme: state.theme,
+      reciter: state.reciter,
+      audioSpeed: state.audioSpeed,
+      audioLoop: state.audioLoop,
+      autoPlayAfterAnswer: state.autoPlayAfterAnswer,
       correctCount: state.correctCount,
       wrongCount: state.wrongCount,
       streak: state.streak
@@ -654,6 +684,194 @@ function renderFeedback() {
   elBtnHint.textContent = "Meali Gizle";
 }
 
+// Real Hafız MP3 Audio Player
+let audioFallbackAttempted = false;
+let audioCurrentSrcKey = "";
+
+function pad3(n) {
+  return String(n).padStart(3, "0");
+}
+
+function formatAudioTime(sec) {
+  if (!Number.isFinite(sec) || sec < 0) return "0:00";
+  const s = Math.floor(sec);
+  const m = Math.floor(s / 60);
+  const rem = s % 60;
+  return `${m}:${String(rem).padStart(2, "0")}`;
+}
+
+function getVerseAudioUrls(verse, reciterId) {
+  const rec = RECITERS[reciterId] ? reciterId : "Alafasy_128kbps";
+  const fileCode = `${pad3(verse.sIdx + 1)}${pad3(verse.ayah)}.mp3`;
+  const primary = `https://everyayah.com/data/${rec}/${fileCode}`;
+  const fbEdition = RECITERS[rec].fallback || "ar.alafasy";
+  const fallback = `https://cdn.islamic.network/quran/audio/128/${fbEdition}/${verse.globalAyah}.mp3`;
+  return { primary, fallback, label: RECITERS[rec].label };
+}
+
+function setAudioStatus(msg, isError = false) {
+  elAudioStatus.textContent = msg;
+  elAudioStatus.classList.toggle("error", isError);
+}
+
+function updateAudioPlayButton(mode) {
+  // mode: "idle" | "loading" | "playing"
+  elBtnAudioPlay.classList.toggle("playing", mode === "playing");
+  if (mode === "loading") {
+    elBtnAudioPlay.textContent = "…";
+    elBtnAudioPlay.setAttribute("aria-label", "Yükleniyor");
+  } else if (mode === "playing") {
+    elBtnAudioPlay.textContent = "⏸";
+    elBtnAudioPlay.setAttribute("aria-label", "Duraklat");
+  } else {
+    elBtnAudioPlay.textContent = "▶";
+    elBtnAudioPlay.setAttribute("aria-label", "Ayeti dinle");
+  }
+}
+
+function stopAudio(resetBar = true) {
+  try {
+    elAudio.pause();
+    if (resetBar) elAudio.currentTime = 0;
+  } catch (_) {}
+  updateAudioPlayButton("idle");
+  if (resetBar) {
+    elAudioSeek.value = "0";
+    elAudioTime.textContent = "0:00 / 0:00";
+  }
+}
+
+function prepareAudioForVerse(verse) {
+  stopAudio(true);
+  audioFallbackAttempted = false;
+  audioCurrentSrcKey = "";
+  if (!verse) return;
+  const { label } = getVerseAudioUrls(verse, state.reciter);
+  setAudioStatus(`${label} — Dinlemek için oynatın`, false);
+}
+
+function applyAudioControlUI() {
+  elReciterSelect.value = state.reciter;
+  elBtnAudioSpeed.textContent = `${state.audioSpeed}x`;
+  elBtnAudioSpeed.classList.toggle("active", state.audioSpeed !== 1);
+  elAudio.playbackRate = state.audioSpeed;
+  elAudio.loop = state.audioLoop;
+  elBtnAudioLoop.classList.toggle("active", state.audioLoop);
+  elBtnAudioAutoplay.classList.toggle("active", state.autoPlayAfterAnswer);
+}
+
+function playVerseAudio(forceReload = false) {
+  const verse = state.currentVerse;
+  if (!verse) return;
+
+  const { primary, label } = getVerseAudioUrls(verse, state.reciter);
+  const key = `${state.reciter}:${verse.globalAyah}`;
+
+  if (forceReload || audioCurrentSrcKey !== key) {
+    audioFallbackAttempted = false;
+    audioCurrentSrcKey = key;
+    elAudio.src = primary;
+    elAudio.load();
+  }
+
+  elAudio.playbackRate = state.audioSpeed;
+  elAudio.loop = state.audioLoop;
+  updateAudioPlayButton("loading");
+  setAudioStatus(`${label} yükleniyor…`, false);
+
+  const playPromise = elAudio.play();
+  if (playPromise && typeof playPromise.catch === "function") {
+    playPromise.catch((err) => {
+      if (err && err.name === "AbortError") return;
+      updateAudioPlayButton("idle");
+      if (!navigator.onLine) {
+        setAudioStatus("Çevrimdışı: Kıraat MP3 kaydı için internet bağlantısı gerekiyor.", true);
+      } else {
+        setAudioStatus("Ses oynatılamadı. Tekrar denemek için oynat butonuna dokunun.", true);
+      }
+    });
+  }
+}
+
+function toggleAudioPlay() {
+  if (!state.currentVerse) return;
+  if (!elAudio.paused && !elAudio.ended) {
+    elAudio.pause();
+    updateAudioPlayButton("idle");
+    const { label } = getVerseAudioUrls(state.currentVerse, state.reciter);
+    setAudioStatus(`${label} — Duraklatıldı`, false);
+  } else {
+    playVerseAudio(false);
+  }
+}
+
+elAudio.addEventListener("playing", () => {
+  updateAudioPlayButton("playing");
+  if (state.currentVerse) {
+    const { label } = getVerseAudioUrls(state.currentVerse, state.reciter);
+    setAudioStatus(`${label} okuyor…`, false);
+  }
+});
+
+elAudio.addEventListener("waiting", () => {
+  updateAudioPlayButton("loading");
+});
+
+elAudio.addEventListener("pause", () => {
+  if (!elAudio.ended) {
+    updateAudioPlayButton("idle");
+  }
+});
+
+elAudio.addEventListener("ended", () => {
+  if (!elAudio.loop) {
+    updateAudioPlayButton("idle");
+    elAudioSeek.value = "1000";
+    if (state.currentVerse) {
+      const { label } = getVerseAudioUrls(state.currentVerse, state.reciter);
+      setAudioStatus(`${label} — Tamamlandı (tekrar dinlemek için oynatın)`, false);
+    }
+  }
+});
+
+elAudio.addEventListener("loadedmetadata", () => {
+  elAudio.playbackRate = state.audioSpeed;
+  elAudioTime.textContent = `${formatAudioTime(elAudio.currentTime)} / ${formatAudioTime(elAudio.duration)}`;
+});
+
+elAudio.addEventListener("timeupdate", () => {
+  if (Number.isFinite(elAudio.duration) && elAudio.duration > 0) {
+    const ratio = Math.min(1, Math.max(0, elAudio.currentTime / elAudio.duration));
+    elAudioSeek.value = String(Math.round(ratio * 1000));
+    elAudioTime.textContent = `${formatAudioTime(elAudio.currentTime)} / ${formatAudioTime(elAudio.duration)}`;
+  }
+});
+
+elAudio.addEventListener("error", () => {
+  if (!state.currentVerse || !audioCurrentSrcKey) return;
+  if (!audioFallbackAttempted) {
+    audioFallbackAttempted = true;
+    const { fallback, label } = getVerseAudioUrls(state.currentVerse, state.reciter);
+    elAudio.src = fallback;
+    elAudio.load();
+    elAudio.playbackRate = state.audioSpeed;
+    elAudio.loop = state.audioLoop;
+    setAudioStatus(`${label} (yedek sunucudan yükleniyor…)`, false);
+    elAudio.play().catch(() => {
+      updateAudioPlayButton("idle");
+      setAudioStatus("Kıraat ses kaydı yüklenemedi. İnternet bağlantınızı kontrol edin.", true);
+    });
+  } else {
+    updateAudioPlayButton("idle");
+    setAudioStatus(
+      navigator.onLine
+        ? "Kıraat ses kaydı şu an yüklenemedi. Başka bir hâfız seçebilirsiniz."
+        : "Çevrimdışı: Kıraat MP3 kaydı için internet bağlantısı gerekiyor.",
+      true
+    );
+  }
+});
+
 function handleSelect(index) {
   if (state.answered) return;
   state.answered = true;
@@ -671,6 +889,10 @@ function handleSelect(index) {
   renderStats();
   renderOptions();
   renderFeedback();
+
+  if (state.autoPlayAfterAnswer) {
+    playVerseAudio(false);
+  }
 }
 
 function applyArabicFontSize() {
@@ -726,6 +948,7 @@ function loadNextVerse() {
   elMealBox.classList.add("hidden");
   elBtnHint.textContent = "Meali Göster";
 
+  prepareAudioForVerse(verse);
   applyArabicFontSize();
   renderStats();
   renderOptions();
@@ -894,6 +1117,47 @@ elBtnFontInc.addEventListener("click", () => {
   }
 });
 
+// Audio UI listeners
+elBtnAudioPlay.addEventListener("click", toggleAudioPlay);
+
+elAudioSeek.addEventListener("input", () => {
+  if (Number.isFinite(elAudio.duration) && elAudio.duration > 0) {
+    const ratio = Number(elAudioSeek.value) / 1000;
+    elAudio.currentTime = ratio * elAudio.duration;
+    elAudioTime.textContent = `${formatAudioTime(elAudio.currentTime)} / ${formatAudioTime(elAudio.duration)}`;
+  }
+});
+
+elReciterSelect.addEventListener("change", () => {
+  const wasPlaying = !elAudio.paused && !elAudio.ended;
+  state.reciter = RECITERS[elReciterSelect.value] ? elReciterSelect.value : "Alafasy_128kbps";
+  savePrefs();
+  if (wasPlaying) {
+    playVerseAudio(true);
+  } else {
+    prepareAudioForVerse(state.currentVerse);
+  }
+});
+
+elBtnAudioSpeed.addEventListener("click", () => {
+  const idx = SPEED_STEPS.indexOf(state.audioSpeed);
+  state.audioSpeed = SPEED_STEPS[(idx + 1) % SPEED_STEPS.length];
+  applyAudioControlUI();
+  savePrefs();
+});
+
+elBtnAudioLoop.addEventListener("click", () => {
+  state.audioLoop = !state.audioLoop;
+  applyAudioControlUI();
+  savePrefs();
+});
+
+elBtnAudioAutoplay.addEventListener("click", () => {
+  state.autoPlayAfterAnswer = !state.autoPlayAfterAnswer;
+  applyAudioControlUI();
+  savePrefs();
+});
+
 window.addEventListener("keydown", (e) => {
   if (state.modalOpen) {
     if (e.key === "Escape") {
@@ -905,6 +1169,12 @@ window.addEventListener("keydown", (e) => {
   if (e.metaKey || e.ctrlKey || e.altKey) return;
   if (e.target && (e.target.tagName === "SELECT" || e.target.tagName === "INPUT")) return;
   const key = e.key.toLowerCase();
+
+  if (key === "r") {
+    e.preventDefault();
+    toggleAudioPlay();
+    return;
+  }
 
   if (!state.answered) {
     const keyMap = { "1": 0, "2": 1, "3": 2, "4": 3, "a": 0, "b": 1, "c": 2, "d": 3 };
@@ -929,13 +1199,15 @@ window.addEventListener("keydown", (e) => {
     const surahs = await loadQuranData();
     const flat = [];
     const counts = [];
+    let globalAyah = 0;
     for (let si = 0; si < surahs.length; si++) {
       const sName = SURAH_NAMES[si] || `Sure ${si + 1}`;
       counts.push(surahs[si].length);
       for (let ai = 0; ai < surahs[si].length; ai++) {
+        globalAyah++;
         const [arabic, tr, meal] = surahs[si][ai];
         const wordCount = arabic.split(/\s+/).filter(Boolean).length;
-        flat.push({ sIdx: si, surah: sName, ayah: ai + 1, arabic, tr, meal, wordCount });
+        flat.push({ sIdx: si, surah: sName, ayah: ai + 1, globalAyah, arabic, tr, meal, wordCount });
       }
     }
 
@@ -955,6 +1227,10 @@ window.addEventListener("keydown", (e) => {
       state.correctCount = saved.correctCount || 0;
       state.wrongCount = saved.wrongCount || 0;
       state.streak = saved.streak || 0;
+      state.reciter = RECITERS[saved.reciter] ? saved.reciter : "Alafasy_128kbps";
+      state.audioSpeed = SPEED_STEPS.includes(saved.audioSpeed) ? saved.audioSpeed : 1;
+      state.audioLoop = Boolean(saved.audioLoop);
+      state.autoPlayAfterAnswer = Boolean(saved.autoPlayAfterAnswer);
       setOrderMode(saved.orderMode || "random", false);
       setArabicFont(saved.fontStyle || "scheherazade");
       setDifficulty(saved.difficulty || "medium", false);
@@ -966,6 +1242,7 @@ window.addEventListener("keydown", (e) => {
       setDifficulty("medium", false);
     }
 
+    applyAudioControlUI();
     updateScopeBanner();
     rebuildPool();
     loadNextVerse();

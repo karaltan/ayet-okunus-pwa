@@ -136,6 +136,42 @@
         <p id="arabic-verse" lang="ar" dir="rtl" class="arabic-text">Ayetler yükleniyor…</p>
       </div>
 
+      <!-- Hafız MP3 Recitation Player -->
+      <div class="audio-bar" aria-label="Ayet kıraat ses oynatıcısı">
+        <audio id="ayah-audio" preload="none"></audio>
+
+        <div class="audio-main-row">
+          <button id="btn-audio-play" type="button" class="audio-play-btn" title="Ayeti dinle / duraklat (R)" aria-label="Ayeti dinle">
+            ▶
+          </button>
+
+          <div class="audio-progress-wrap">
+            <input id="audio-seek" type="range" min="0" max="1000" value="0" class="audio-seek" aria-label="Ses ilerleme çubuğu" />
+            <div class="audio-meta-row">
+              <span id="audio-status" class="audio-status">Gerçek hâfız kıraatini dinlemek için oynatın</span>
+              <span id="audio-time">0:00 / 0:00</span>
+            </div>
+          </div>
+        </div>
+
+        <div class="audio-controls-row">
+          <select id="reciter-select" class="reciter-select" aria-label="Hâfız seçimi">
+            <option value="Alafasy_128kbps">Mişâri Râşid el-Afâsî</option>
+            <option value="Husary_Muallim_128kbps">Mahmûd Halîl el-Husarî (Muallim / Eğitim)</option>
+            <option value="Husary_128kbps">Mahmûd Halîl el-Husarî (Mürattel)</option>
+            <option value="Abdul_Basit_Murattal_192kbps">Abdülbâsıt Abdüssamed (Mürattel)</option>
+            <option value="Minshawy_Murattal_128kbps">Muhammed Sıddîk el-Minşâvî</option>
+            <option value="MaherAlMuaiqly128kbps">Mâhir el-Muaykılî</option>
+          </select>
+
+          <div class="audio-mini-btns">
+            <button id="btn-audio-speed" type="button" class="audio-pill-btn" title="Oynatma hızı">1x</button>
+            <button id="btn-audio-loop" type="button" class="audio-pill-btn" title="Ayeti tekrarlı oynat">🔁 Tekrar</button>
+            <button id="btn-audio-autoplay" type="button" class="audio-pill-btn" title="Cevap verdikten sonra ayeti otomatik dinlet">Cevap Sonrası Dinlet</button>
+          </div>
+        </div>
+      </div>
+
       <div id="meal-box" class="meal-box hidden">
         <strong>Meal (Diyanet):</strong>
         <span id="meal-text"></span>
@@ -146,7 +182,7 @@
     <section>
       <div class="options-header">
         <h2 class="options-title">Doğru okunuşu seçin</h2>
-        <span class="shortcut-hint">Kısayol: 1-4 / Enter</span>
+        <span class="shortcut-hint">Kısayol: 1-4 • R (Dinle) • Enter</span>
       </div>
       <div id="options-container" class="options-grid"></div>
     </section>
